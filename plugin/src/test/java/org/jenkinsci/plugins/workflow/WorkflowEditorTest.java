@@ -25,8 +25,10 @@
 package org.jenkinsci.plugins.workflow;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
@@ -110,6 +112,52 @@ class WorkflowEditorTest {
                                 .map(msg -> "[" + msg.type() + "] " + msg.text() + " at " + msg.location())
                                 .toList(),
                         empty()));
+    }
+
+    @Test
+    void search(JenkinsRule r, Page page) throws Exception {
+        ExtensionList.lookupSingleton(CpsFlowDefinition.DescriptorImpl.class).enableWorkflowEditor = true;
+        var p = r.createProject(WorkflowJob.class, "p");
+        p.setDefinition(new CpsFlowDefinition("node {\n  echo 'hello world'\n}\n", true));
+
+        page.navigate(p.getAbsoluteUrl() + "configure");
+        page.locator(".ace_content").click();
+        var textbox = page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Cursor at row"));
+        textbox.press("ControlOrMeta+f");
+
+        page.locator(".ace_search").waitFor();
+        var searchInput = page.locator(".ace_search_form .ace_search_field");
+        searchInput.fill("hello");
+        searchInput.press("Enter");
+        assertThat(page.locator(".ace_search_counter").textContent(), containsString("of 1"));
+
+        // Clearing the editor shows the samples widget; the search box must not stay
+        // behind it.
+        page.locator(".ace_content").click();
+        textbox.press("ControlOrMeta+a");
+        textbox.press("Backspace");
+        page.locator("#workflow-editor-samples").waitFor();
+        assertThat(page.locator(".ace_search").isVisible(), is(false));
+    }
+
+    @Test
+    void searchWithSamplesWidget(JenkinsRule r, Page page) throws Exception {
+        ExtensionList.lookupSingleton(CpsFlowDefinition.DescriptorImpl.class).enableWorkflowEditor = true;
+        var p = r.createProject(WorkflowJob.class, "p");
+        p.setDefinition(new CpsFlowDefinition("", true));
+
+        page.navigate(p.getAbsoluteUrl() + "configure");
+        page.locator("#workflow-editor-samples").waitFor();
+        page.locator(".ace_content").click();
+        var textbox = page.getByRole(AriaRole.TEXTBOX, new Page.GetByRoleOptions().setName("Cursor at row"));
+        textbox.press("ControlOrMeta+f");
+
+        var searchBox = page.locator(".ace_search");
+        searchBox.waitFor();
+        // The samples widget must not cover the search box; Playwright refuses to click
+        // the close button if the widget intercepts the pointer event.
+        page.locator(".ace_searchbtn_close").click();
+        assertThat(searchBox.isVisible(), is(false));
     }
 
     public static final class HeadlessOptionsFactory implements OptionsFactory {
