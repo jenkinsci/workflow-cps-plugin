@@ -34,6 +34,7 @@ import groovy.lang.Closure;
 import groovy.lang.GroovyClassLoader;
 import groovy.text.GStringTemplateEngine;
 import groovy.text.SimpleTemplateEngine;
+import groovy.text.TemplateEngine;
 import hudson.ExtensionList;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -49,9 +50,11 @@ final class LoggingInvoker implements Invoker {
 
     public static Invoker create(boolean sandbox) {
         Invoker delegate = sandbox ? new SandboxInvoker() : new DefaultInvoker();
-        return SystemProperties.getBoolean(LoggingInvoker.class.getName() + ".enabled", true)
-                ? new LoggingInvoker(delegate)
-                : delegate;
+        return isEnabled() ? new LoggingInvoker(delegate) : delegate;
+    }
+
+    static boolean isEnabled() {
+        return SystemProperties.getBoolean(LoggingInvoker.class.getName() + ".enabled", true);
     }
 
     private final Invoker delegate;
@@ -121,14 +124,48 @@ final class LoggingInvoker implements Invoker {
     public Object methodCall(Object receiver, String method, Object[] args) throws Throwable {
         Class<?> clazz = classOf(receiver);
         maybeRecord(clazz, () -> clazz.getName() + "." + method);
+        if (hasClassLoaderArg(args)) {
+            markMayHaveChildLoaders();
+        }
         return delegate.methodCall(receiver, method, args);
     }
 
     @Override
     public Object constructorCall(Class lhs, Object[] args) throws Throwable {
         maybeRecord(lhs, () -> lhs.getName() + ".<init>");
+        if (mayCreateChildLoaders(lhs) || hasClassLoaderArg(args)) {
+            markMayHaveChildLoaders();
+        }
         args = fixTemplateEngineClassLoader(lhs, args);
         return delegate.constructorCall(lhs, args);
+    }
+
+    // GroovyShell and GroovyScriptEngine default to their own loader as parent, so only a ClassLoader argument matters
+    private static final Set<Class<?>> CHILD_LOADER_CLASSES = Set.of(ClassLoader.class, TemplateEngine.class);
+
+    private static boolean mayCreateChildLoaders(Class<?> clazz) {
+        return CHILD_LOADER_CLASSES.stream().anyMatch(c -> c.isAssignableFrom(clazz));
+    }
+
+    private static boolean hasClassLoaderArg(@CheckForNull Object[] args) {
+        if (args == null) {
+            return false;
+        }
+        for (Object arg : args) {
+            if (arg instanceof ClassLoader) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // lets CpsFlowExecution.cleanUpHeap skip the global ClassInfo scan for builds that never create child loaders
+    private static void markMayHaveChildLoaders() {
+        CpsThreadGroup g = CpsThreadGroup.current();
+        CpsFlowExecution execution = g == null ? null : g.getExecution();
+        if (execution != null) {
+            execution.markMayHaveChildLoaders();
+        }
     }
 
     private static final Logger LOGGER = Logger.getLogger(LoggingInvoker.class.getName());
