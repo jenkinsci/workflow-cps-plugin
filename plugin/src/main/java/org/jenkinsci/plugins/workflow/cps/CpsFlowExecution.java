@@ -1075,10 +1075,18 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
                 Level.FINER,
                 "CpsFlowExecution.reportSuspectedMethodTooLarge: full original Throwable message:\n" + xStr);
 
+        // Preserve causes for nested multi-error compilation failures:
+        // The outer collector's count (or the fallback value of 1) does
+        // not establish that a nested compilation failure contains only
+        // one error. When a RuntimeException or a single-entry collector
+        // wraps a collector with multiple errors, the single-error path
+        // drops the original cause and the message trimming can hide
+        // later diagnostics. Retain the cause for nested matches unless
+        // the complete failure is known to contain only one error.
         boolean directMatch = (x == mtlEx);
-        if (x instanceof MultipleCompilationErrorsException) {
+        if (!directMatch && x instanceof MultipleCompilationErrorsException) {
             ErrorCollector ec = ((MultipleCompilationErrorsException) x).getErrorCollector();
-            directMatch = ec.getErrorCount() == 1 && ec.getException(0) == mtlEx;
+            directMatch = (ec.getErrorCount() == 1 && ec.getException(0) == mtlEx);
         }
         if (ecCount > 1 || !directMatch) {
             // Nested matches may contain additional diagnostics
