@@ -847,6 +847,14 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
         if (mtlEx == null) {
             mtlEx = findMethodTooLargeException(x);
         }
+        if (mtlEx == null
+                && Pattern.compile("(?m)^.*MethodTooLargeException: Method too large: .*$")
+                        .matcher(xStr)
+                        .find()) {
+            // Some Groovy compiler failures retain the nested diagnostic only
+            // in the formatted compilation message, not in the cause chain.
+            mtlEx = x;
+        }
         if (mtlEx != null && ecCount < 1) {
             ecCount = 1;
         }
