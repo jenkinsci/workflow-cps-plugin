@@ -2,6 +2,7 @@ package org.jenkinsci.plugins.workflow.cps;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
@@ -206,6 +207,8 @@ public class CpsScriptTest {
 
         // "Prettier" explanation added by CpsFlowExecution.parseScript():
         r.assertLogContains("FAILED to parse WorkflowScript (the pipeline script) due to MethodTooLargeException", b);
+        r.assertLogContains("please refactor to simplify code structure", b);
+        r.assertLogNotContains("at groovyjarjarasm.asm.MethodWriter.computeMethodInfoSize", b);
 
         /*
             // Report as of release 3880.vb_ef4b_5cfd270 (Feb 2024)
@@ -354,12 +357,40 @@ public class CpsScriptTest {
                 new RuntimeException("BUG! exception in phase 'semantic analysis'", nestedCompilationError),
                 false,
                 source));
+        errors.addErrorAndContinue(
+                new ExceptionMessage(new RuntimeException("another compilation issue"), false, source));
         MultipleCompilationErrorsException compilationError = new MultipleCompilationErrorsException(errors);
 
         Throwable result = CpsFlowExecution.reportSuspectedMethodTooLarge((Throwable) compilationError);
 
         assertNotSame(compilationError, result);
-        assertTrue(result.getMessage().contains("due to MethodTooLargeException"));
+        assertTrue(result.getMessage().contains("presumed PGL (JSL) class 'org/nut/dynamatrix/Dynamatrix'"));
+        assertTrue(result.getMessage().contains("due to MethodTooLargeException (and other issues)"));
+        assertNull(result.getCause());
+        assertEquals(0, result.getStackTrace().length);
+    }
+
+    @Test
+    public void reportSuspectedMethodTooLargeFindsTextOnlyCompilationError() throws Exception {
+        SourceUnit source = SourceUnit.create("text-only.groovy", "");
+        ErrorCollector errors = new ErrorCollector(new CompilerConfiguration());
+        errors.addErrorAndContinue(new ExceptionMessage(
+                new RuntimeException("General error during class generation: Method too large: "
+                        + "org/nut/dynamatrix/Dynamatrix.___cps___30940 "
+                        + "()Lcom/cloudbees/groovy/cps/impl/CpsFunction;\n"
+                        + "groovyjarjarasm.asm.MethodTooLargeException: Method too large: "
+                        + "org/nut/dynamatrix/Dynamatrix.___cps___30940 "
+                        + "()Lcom/cloudbees/groovy/cps/impl/CpsFunction;"),
+                false,
+                source));
+        MultipleCompilationErrorsException compilationError = new MultipleCompilationErrorsException(errors);
+
+        Throwable result = CpsFlowExecution.reportSuspectedMethodTooLarge((Throwable) compilationError);
+
+        assertNotSame(compilationError, result);
+        assertTrue(result.getMessage().contains("presumed PGL (JSL) class 'org/nut/dynamatrix/Dynamatrix'"));
+        assertNull(result.getCause());
+        assertEquals(0, result.getStackTrace().length);
     }
 
     private static class MethodTooLargeException extends RuntimeException {
