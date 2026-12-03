@@ -1,6 +1,8 @@
 package org.jenkinsci.plugins.workflow.cps;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -363,11 +365,17 @@ public class CpsScriptTest {
 
         Throwable result = CpsFlowExecution.reportSuspectedMethodTooLarge((Throwable) compilationError);
 
+        // Here we actually expect an annotated RunTimeException with
+        // our actionable message and the original Throwable as cause
+        // (so not-null cause and significant stack trace if we dig
+        // into it):
         assertNotSame(compilationError, result);
         assertTrue(result.getMessage().contains("presumed PGL (JSL) class 'org/nut/dynamatrix/Dynamatrix'"));
         assertTrue(result.getMessage().contains("due to MethodTooLargeException (and other issues)"));
-        assertNull(result.getCause());
-        assertEquals(0, result.getStackTrace().length);
+        assertNotNull(result.getCause());
+        assertEquals(compilationError, result.getCause());
+        assertNotEquals(0, result.getStackTrace().length);
+        assertTrue(result instanceof RuntimeException);
     }
 
     @Test
