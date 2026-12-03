@@ -985,9 +985,10 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
         String overflowedClassNameReport;
         if (overflowedClassName == null) {
             overflowedClassNameReport = "WorkflowScript (the pipeline script) or one of its constituents";
-        } else if (overflowedClassName.equals("WorkflowScript")
-                || CLASSNAME_SCRIPTNUM_PATTERN.matcher(overflowedClassName).find()) {
+        } else if (overflowedClassName.equals("WorkflowScript")) {
             overflowedClassNameReport = overflowedClassName + " (the pipeline script)";
+        } else if (CLASSNAME_SCRIPTNUM_PATTERN.matcher(overflowedClassName).find()) {
+            overflowedClassNameReport = overflowedClassName + " (a loaded or evaluated script)";
         } else if (overflowedClassName.contains("/")) {
             // quote the step/class name pretty:
             //   FAILED to parse 'stepName' due to...
