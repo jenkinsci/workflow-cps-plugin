@@ -393,6 +393,26 @@ public class CpsScriptTest {
         assertEquals(0, result.getStackTrace().length);
     }
 
+    @Test
+    public void reportSuspectedMethodTooLargeFindsOrdinaryMethodsAndInitializers() throws Exception {
+        for (String methodName : new String[] {"buildPlan", "<clinit>"}) {
+            SourceUnit source = SourceUnit.create("text-only.groovy", "");
+            ErrorCollector errors = new ErrorCollector(new CompilerConfiguration());
+            errors.addErrorAndContinue(new ExceptionMessage(
+                    new RuntimeException("groovyjarjarasm.asm.MethodTooLargeException: Method too large: "
+                            + "org/nut/Library." + methodName + " ()V"),
+                    false,
+                    source));
+            MultipleCompilationErrorsException compilationError = new MultipleCompilationErrorsException(errors);
+
+            Throwable result = CpsFlowExecution.reportSuspectedMethodTooLarge((Throwable) compilationError);
+
+            assertTrue(
+                    methodName,
+                    result.getMessage().contains("presumed PGL (JSL) class 'org/nut/Library'"));
+        }
+    }
+
     private static class MethodTooLargeException extends RuntimeException {
         MethodTooLargeException(String message) {
             super(message);

@@ -908,10 +908,13 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
         //   groovyjarjarasm.asm.MethodTooLargeException:
         //     Method too large: com/myproject/ci/BranchResync.___cps___679414
         //     ()Lcom/cloudbees/groovy/cps/impl/CpsFunction;
+        // * ordinary methods and initializers in shared-library classes:
+        //     Method too large: com/myproject/ci/BranchResync.buildPlan ()V
+        //     Method too large: com/myproject/ci/BranchResync.<clinit> ()V
         // Note that we do not include a "." character, so any ".run", ".pipeline()"
         // or ".groovy" suffix is not in overflowedClassName* strings.
         final Pattern MTLE_CLASSNAME_PATTERN =
-                Pattern.compile("^.*MethodTooLargeException.*: ([^\\s.]+)\\.___cps___\\d+.*$");
+                Pattern.compile("^.*MethodTooLargeException.*: ([^\\s.]+)\\.[^\\s(]+.*$");
 
         // Collect text of just the start of original exception
         // (at least CpsCompilationErrorsException carries the
