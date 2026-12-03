@@ -92,6 +92,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -678,6 +679,31 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
         return (RuntimeException) reportSuspectedMethodTooLarge((Throwable) x);
     }
 
+    /** Recursive helper for {@link #reportSuspectedMethodTooLarge(Throwable)} */
+    private static Throwable findMethodTooLargeException(Throwable x) {
+        return findMethodTooLargeException(x, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    /** Recursive helper for {@link #reportSuspectedMethodTooLarge(Throwable)} */
+    private static Throwable findMethodTooLargeException(Throwable x, Set<Throwable> visited) {
+        if (x == null || !visited.add(x)) {
+            return null;
+        }
+        if (x.getClass().getSimpleName().equals("MethodTooLargeException")) {
+            return x;
+        }
+        if (x instanceof MultipleCompilationErrorsException) {
+            ErrorCollector ec = ((MultipleCompilationErrorsException) x).getErrorCollector();
+            for (int i = 0; i < ec.getErrorCount(); i++) {
+                Throwable nested = findMethodTooLargeException(ec.getException(i), visited);
+                if (nested != null) {
+                    return nested;
+                }
+            }
+        }
+        return findMethodTooLargeException(x.getCause(), visited);
+    }
+
     /**
      * Analyze the given {@link Throwable} to see if it is suspected to
      * be a {@link groovyjarjarasm.asm.MethodTooLargeException} or a
@@ -759,8 +785,8 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
                         Level.FINE,
                         "CpsFlowExecution.reportSuspectedMethodTooLarge: " + "Collected Exception #" + i + ": "
                                 + ex.toString());
-                if (ex.getClass().getSimpleName().equals("MethodTooLargeException")) {
-                    mtlEx = ex;
+                mtlEx = findMethodTooLargeException(ex);
+                if (mtlEx != null) {
                     break;
                 }
             }
@@ -810,6 +836,13 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
                     mtlEx = x;
                 }
             }
+        }
+
+        if (mtlEx == null) {
+            mtlEx = findMethodTooLargeException(x);
+        }
+        if (mtlEx != null && ecCount < 1) {
+            ecCount = 1;
         }
 
         if (mtlEx == null || ecCount < 1) {

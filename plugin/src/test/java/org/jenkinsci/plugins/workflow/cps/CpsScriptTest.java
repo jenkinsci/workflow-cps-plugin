@@ -1,11 +1,18 @@
 package org.jenkinsci.plugins.workflow.cps;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import hudson.model.Result;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
+import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.ErrorCollector;
+import org.codehaus.groovy.control.MultipleCompilationErrorsException;
+import org.codehaus.groovy.control.SourceUnit;
+import org.codehaus.groovy.control.messages.ExceptionMessage;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
 import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.junit.ClassRule;
@@ -328,6 +335,37 @@ public class CpsScriptTest {
     public void reportSuspectedMethodTooLargeIgnoresUnrelatedException() {
         RuntimeException x = new IllegalArgumentException("unrelated");
         assertSame(x, CpsFlowExecution.reportSuspectedMethodTooLarge(x));
+    }
+
+    @Test
+    public void reportSuspectedMethodTooLargeFindsNestedCompilationError() throws Exception {
+        SourceUnit source = SourceUnit.create("nested.groovy", "");
+        ErrorCollector nestedErrors = new ErrorCollector(new CompilerConfiguration());
+        nestedErrors.addErrorAndContinue(new ExceptionMessage(
+                new MethodTooLargeException(
+                        "Method too large: org/nut/dynamatrix/Dynamatrix.___cps___30940 ()Lcom/cloudbees/groovy/cps/impl/CpsFunction;"),
+                false,
+                source));
+        MultipleCompilationErrorsException nestedCompilationError =
+                new MultipleCompilationErrorsException(nestedErrors);
+
+        ErrorCollector errors = new ErrorCollector(new CompilerConfiguration());
+        errors.addErrorAndContinue(new ExceptionMessage(
+                new RuntimeException("BUG! exception in phase 'semantic analysis'", nestedCompilationError),
+                false,
+                source));
+        MultipleCompilationErrorsException compilationError = new MultipleCompilationErrorsException(errors);
+
+        Throwable result = CpsFlowExecution.reportSuspectedMethodTooLarge((Throwable) compilationError);
+
+        assertNotSame(compilationError, result);
+        assertTrue(result.getMessage().contains("due to MethodTooLargeException"));
+    }
+
+    private static class MethodTooLargeException extends RuntimeException {
+        MethodTooLargeException(String message) {
+            super(message);
+        }
     }
 
     /** An Error escaping the global variable must reach the build unchanged, not be wrapped or replaced. */
