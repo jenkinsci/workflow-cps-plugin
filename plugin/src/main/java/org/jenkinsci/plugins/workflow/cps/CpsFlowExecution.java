@@ -855,7 +855,23 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
             // in the formatted compilation message, not in the cause chain.
             mtlEx = x;
         }
-        if (mtlEx != null && ecCount < 1) {
+        if (mtlEx != null && x instanceof CpsCompilationErrorsException) {
+            // Verify the numeric count (e.g. a CpsCompilationErrorsException
+            // with a "2 errors" footer") before discarding any serialized
+            // diagnostics.
+            Matcher errorCount = Pattern.compile("(?m)^(\\d+) errors?\\r?$").matcher(xStr);
+            if (!errorCount.find()) {
+                return x;
+            }
+            try {
+                ecCount = Integer.parseInt(errorCount.group(1));
+            } catch (NumberFormatException ignored) {
+                return x;
+            }
+            if (ecCount < 1 || errorCount.find()) {
+                return x;
+            }
+        } else if (mtlEx != null && ecCount < 1) {
             ecCount = 1;
         }
 
