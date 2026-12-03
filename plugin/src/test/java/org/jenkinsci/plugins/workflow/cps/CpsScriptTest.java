@@ -407,9 +407,7 @@ public class CpsScriptTest {
 
             Throwable result = CpsFlowExecution.reportSuspectedMethodTooLarge((Throwable) compilationError);
 
-            assertTrue(
-                    methodName,
-                    result.getMessage().contains("presumed PGL (JSL) class 'org/nut/Library'"));
+            assertTrue(methodName, result.getMessage().contains("presumed PGL (JSL) class 'org/nut/Library'"));
         }
     }
 

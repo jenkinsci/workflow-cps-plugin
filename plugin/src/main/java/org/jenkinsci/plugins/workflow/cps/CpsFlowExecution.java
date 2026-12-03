@@ -727,16 +727,18 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
      * which reflects several faults as a "cause" (letting the developer
      * sift through that long stack trace after all).<br/>
      *
-     * @param x A {@link Throwable} to analyze; an {@link Error} is returned as-is
-     * @return Either original {@link Throwable} or a {@link RuntimeException}
+     * @param origThrowable A {@link Throwable} to analyze; an {@link Error} is returned as-is
+     * @return Either the original {@link Throwable}, or a wrapper
+     *         {@link RuntimeException} (or {@link GroovyBugError} if the
+     *         input was of that type and its own cause was an exception)
      *         wrapping or replacing it with a concise message on where
      *         should developers seek their code problem. Detailed stack
      *         trace is then logged at FINE level into the server
      *         log.
      * @see #reportSuspectedMethodTooLarge(RuntimeException)
      */
-    protected static Throwable reportSuspectedMethodTooLarge(Throwable x) {
-        // Suspected groovyjarjarasm.asm.MethodTooLargeException or a
+    protected static Throwable reportSuspectedMethodTooLarge(Throwable origThrowable) {
+        // Suspected groovyjarjarasm.asm.MethodTooLargeException or an
         // org.codehaus.groovy.control.MultipleCompilationErrorsException
         // whose collection of errors refers to MethodTooLargeException.
         // Per review comments, we do not want to statically compile a
@@ -746,14 +748,32 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
         // Note that all of MultipleCompilationErrorsException, and
         // MethodTooLargeException and CpsCompilationErrorsException
         // are descended from RuntimeException.
-        if (x instanceof Error) {
-            // Never a compilation problem we can explain (all of the types we
-            // look for are RuntimeExceptions). Errors include CPS control-flow
-            // signals such as CpsCallableInvocation, whose toString() renders
-            // call arguments, and VM-level ones such as StackOverflowError with
-            // huge stack traces: do not spend time rendering any of them.
-            return x;
+        // They may also be GroovyBugError, whose `exception` field
+        // may be the MultipleCompilationErrorsException we are after.
+        // It is hidden however, so we would only determine it better
+        // by inspecting the printed stack trace string, below.
+        Throwable x = null;
+        if (origThrowable instanceof Error) {
+            if (origThrowable instanceof GroovyBugError) {
+                Throwable groovyBugErrorException = origThrowable.getCause();
+                if (groovyBugErrorException != origThrowable
+                        && groovyBugErrorException instanceof MultipleCompilationErrorsException) {
+                    x = groovyBugErrorException;
+                }
+            }
+            if (x == null) {
+                // Never a compilation problem we can explain (all of the types we
+                // look for are RuntimeExceptions). Errors include CPS control-flow
+                // signals such as CpsCallableInvocation, whose toString() renders
+                // call arguments, and VM-level ones such as StackOverflowError with
+                // huge stack traces: do not spend time rendering any of them.
+                return origThrowable;
+            }
+        } else {
+            x = origThrowable;
         }
+
+        // Dig into this to find the MethodTooLargeException (mtlEx)
         Throwable mtlEx = null;
         int ecCount = 0;
         String xStr;
@@ -762,7 +782,7 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
             if (!(x instanceof CpsCompilationErrorsException)
                     && !(x instanceof MultipleCompilationErrorsException)
                     && findMethodTooLargeException(x) == null) {
-                return x;
+                return origThrowable;
             }
             xStr = Functions.printThrowable(x); // includes x.getMessage() contents
         } catch (Throwable t) {
@@ -771,7 +791,7 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
             // best-effort diagnostic, so never let it replace the original problem.
             METHOD_TOO_LARGE_LOGGER.log(
                     Level.FINE, "Could not render " + x.getClass().getName() + " for analysis", t);
-            return x;
+            return origThrowable;
         }
         final Pattern LINE_SEP_PATTERN = Pattern.compile("\r?\n");
         String[] xLines = LINE_SEP_PATTERN.split(xStr);
@@ -861,15 +881,15 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
             // diagnostics.
             Matcher errorCount = Pattern.compile("(?m)^(\\d+) errors?\\r?$").matcher(xStr);
             if (!errorCount.find()) {
-                return x;
+                return origThrowable;
             }
             try {
                 ecCount = Integer.parseInt(errorCount.group(1));
             } catch (NumberFormatException ignored) {
-                return x;
+                return origThrowable;
             }
             if (ecCount < 1 || errorCount.find()) {
-                return x;
+                return origThrowable;
             }
         } else if (mtlEx != null && ecCount < 1) {
             ecCount = 1;
@@ -877,7 +897,7 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
 
         if (mtlEx == null || ecCount < 1) {
             // Some other exception type, or collection did not include MTL, rethrow as-is
-            return x;
+            return origThrowable;
         }
 
         // Collect the relevant part of stack trace through groovy (JSL),
@@ -1064,7 +1084,13 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
             // Nested matches may contain additional diagnostics
             // not represented by ecCount; anyhow return all we
             // have -- although with the added commentary track.
-            return new RuntimeException(actionableMsg.toString(), x);
+            if (origThrowable instanceof GroovyBugError) {
+                Throwable origBugCause = origThrowable.getCause();
+                if (origBugCause instanceof Exception) {
+                    return new GroovyBugError(actionableMsg.toString(), (Exception) origBugCause);
+                }
+            }
+            return new RuntimeException(actionableMsg.toString(), origThrowable);
         }
 
         // ecCount == 1 exactly, this is the only problem we saw.
