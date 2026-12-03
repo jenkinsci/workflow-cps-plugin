@@ -1021,9 +1021,15 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
                 Level.FINER,
                 "CpsFlowExecution.reportSuspectedMethodTooLarge: full original Throwable message:\n" + xStr);
 
-        if (ecCount > 1) {
-            // Not squashing with explicit MethodTooLargeException
-            // re-thrown below, in this codepath we have other errors.
+        boolean directMatch = (x == mtlEx);
+        if (x instanceof MultipleCompilationErrorsException) {
+            ErrorCollector ec = ((MultipleCompilationErrorsException) x).getErrorCollector();
+            directMatch = ec.getErrorCount() == 1 && ec.getException(0) == mtlEx;
+        }
+        if (ecCount > 1 || !directMatch) {
+            // Nested matches may contain additional diagnostics
+            // not represented by ecCount; anyhow return all we
+            // have -- although with the added commentary track.
             return new RuntimeException(actionableMsg.toString(), x);
         }
 
