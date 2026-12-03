@@ -758,6 +758,12 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
         int ecCount = 0;
         String xStr;
         try {
+            // Avoid rendering unrelated provider exceptions
+            if (!(x instanceof CpsCompilationErrorsException)
+                    && !(x instanceof MultipleCompilationErrorsException)
+                    && findMethodTooLargeException(x) == null) {
+                return x;
+            }
             xStr = Functions.printThrowable(x); // includes x.getMessage() contents
         } catch (Throwable t) {
             // Printing may stringify arbitrary state (e.g. CpsCallableInvocation.toString()
