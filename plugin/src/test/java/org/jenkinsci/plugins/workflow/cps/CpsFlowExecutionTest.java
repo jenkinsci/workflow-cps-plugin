@@ -86,7 +86,6 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import org.apache.commons.io.FileUtils;
-import org.htmlunit.ElementNotFoundException;
 import org.htmlunit.FailingHttpStatusCodeException;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.WebRequest;
@@ -118,6 +117,7 @@ import org.jenkinsci.plugins.workflow.test.steps.SemaphoreStep;
 import org.junit.ClassRule;
 import org.junit.Rule;
 import org.junit.Test;
+import org.jvnet.hudson.test.Actions;
 import org.jvnet.hudson.test.BuildWatcher;
 import org.jvnet.hudson.test.FlagRule;
 import org.jvnet.hudson.test.Issue;
@@ -311,14 +311,11 @@ public class CpsFlowExecutionTest {
             assertTrue(e.isPaused());
 
             // link should only be displayed conditionally:
-            String toggleUrlAbs = r.contextPath + "/" + toggleUrlRel;
-            r.createWebClient().login("admin").getPage(b).getAnchorByHref(toggleUrlAbs);
-            try {
-                r.createWebClient().getPage(b).getAnchorByHref(toggleUrlAbs);
-                fail("link should not be present for anonymous user without CANCEL");
-            } catch (ElementNotFoundException x) {
-                // good
-            }
+            assertTrue(Actions.hasAction(
+                    r.createWebClient().login("admin").getPage(b), Messages.PauseUnpauseAction_DisplayName()));
+            assertFalse(
+                    "link should not be present for anonymous user without CANCEL",
+                    Actions.hasAction(r.createWebClient().getPage(b), Messages.PauseUnpauseAction_DisplayName()));
         });
         sessions.then(r -> {
             WorkflowJob p = r.jenkins.getItemByFullName("p", WorkflowJob.class);

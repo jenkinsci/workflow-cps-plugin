@@ -25,6 +25,8 @@
 package org.jenkinsci.plugins.workflow.cps;
 
 import java.io.IOException;
+import jenkins.model.menu.event.Event;
+import jenkins.model.menu.event.LinkEvent;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
@@ -47,12 +49,17 @@ public class PauseUnpauseAction extends RunningFlowAction {
 
     @Override
     public String getIconFileName() {
-        return null; // special presentation
+        return "symbol-pause-outline plugin-ionicons-api";
     }
 
     @Override
     public String getDisplayName() {
-        return null; // special presentation
+        return Messages.PauseUnpauseAction_DisplayName();
+    }
+
+    @Override
+    public Event getEvent() {
+        return LinkEvent.of(URL + "/toggle", LinkEvent.LinkEventType.POST);
     }
 
     @RequirePOST
