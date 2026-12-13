@@ -225,3 +225,124 @@
 .ace_editor .ace_indent-guide-active {
   background: transparent;
 }
+
+// Style the Ace search box with Jenkins design tokens so it follows the active theme.
+.workflow-editor-wrapper .ace_search {
+  // The samples widget is positioned above the editor with z-index 100; keep the search
+  // box usable above it, otherwise its close button is unreachable for an empty script.
+  z-index: 101;
+  background: var(--background);
+  color: var(--text-color);
+  border: var(--jenkins-border-width, 1px) solid var(--jenkins-border-color);
+  border-radius: var(--form-input-border-radius);
+  box-shadow: var(--dropdown-box-shadow);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+
+  &.left,
+  &.right {
+    border-radius: var(--form-input-border-radius);
+  }
+
+  .ace_search_form.ace_nomatch {
+    // Ace's stock .ace_nomatch rule draws a square red outline around the form;
+    // drop it and let the rounded field/button borders carry the state instead.
+    outline: none;
+    // Mark a failed search the way Jenkins marks an invalid form field: reuse
+    // the tokens the field consumes instead of drawing a separate ring around
+    // the rounded row.
+    --input-border: var(--error-color);
+    --focus-input-border: var(--error-color);
+    --form-input-glow--focus: 0 0 0 0.25rem color-mix(in sRGB, var(--error-color) 20%, transparent);
+
+    .ace_searchbtn {
+      border-color: var(--error-color);
+    }
+  }
+
+  .ace_search_field {
+    background: var(--input-color);
+    color: var(--text-color);
+    border: var(--jenkins-border-width, 1px) solid var(--input-border);
+    border-right: 0 none;
+    border-radius: var(--form-input-border-radius) 0 0 var(--form-input-border-radius);
+
+    &::placeholder {
+      color: var(--text-color-secondary);
+    }
+
+    &:focus {
+      border-color: var(--focus-input-border);
+      box-shadow: var(--form-input-glow--focus);
+    }
+  }
+
+  .ace_searchbtn {
+    background: var(--button-background);
+    color: var(--text-color);
+    border: var(--jenkins-border-width, 1px) solid var(--jenkins-border-color);
+    border-right: 0 none;
+
+    &:hover {
+      background: var(--button-background--hover);
+    }
+
+    &:active {
+      background: var(--button-background--active);
+    }
+
+    &:disabled {
+      background: none;
+      color: var(--text-color-secondary);
+      opacity: 0.5;
+    }
+
+    &.prev::after,
+    &.next::after {
+      border-color: currentColor;
+    }
+
+    &:last-child {
+      border-right: var(--jenkins-border-width, 1px) solid var(--jenkins-border-color);
+      border-radius: 0 var(--form-input-border-radius) var(--form-input-border-radius) 0;
+    }
+  }
+
+  .ace_searchbtn_close {
+    // Use Ace's close icon as a mask so it follows the theme text color.
+    background-color: currentColor;
+    background-image: none;
+    color: var(--text-color-secondary);
+    mask-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAA4AAAAcCAYAAABRVo5BAAAAZ0lEQVR42u2SUQrAMAhDvazn8OjZBilCkYVVxiis8H4CT0VrAJb4WHT3C5xU2a2IQZXJjiQIRMdkEoJ5Q2yMqpfDIo+XY4k6h+YXOyKqTIj5REaxloNAd0xiKmAtsTHqW8sR2W5f7gCu5nWFUpVjZwAAAABJRU5ErkJggg==");
+    mask-position: 50% 0;
+    mask-repeat: no-repeat;
+    mask-size: 14px 28px;
+
+    &:hover {
+      color: var(--text-color);
+    }
+  }
+
+  .ace_button {
+    color: var(--text-color);
+    border-color: var(--jenkins-border-color);
+
+    &:hover {
+      background: var(--button-background--hover);
+    }
+
+    &:active {
+      background: var(--button-background--active);
+    }
+
+    &.checked {
+      background: var(--selection-color);
+      border-color: var(--focus-input-border);
+    }
+  }
+
+  .ace_search_counter {
+    color: var(--text-color-secondary);
+    font-size: var(--font-size-sm);
+  }
+}

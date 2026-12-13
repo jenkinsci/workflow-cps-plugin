@@ -6,6 +6,7 @@ import { addSamplesWidget } from './samples';
 // Import ACE
 import ace from "ace-builds/src-noconflict/ace";
 import "ace-builds/src-noconflict/ext-language_tools";
+import "ace-builds/src-noconflict/ext-searchbox";
 import "ace-builds/src-noconflict/mode-groovy";
 import "ace-builds/src-noconflict/snippets/javascript";
 
@@ -103,6 +104,11 @@ $(function() {
                         // can be used to get them going.
                         if (editor.getValue() === '') {
                             addSamplesWidget(editor, editorId, aceContainer.attr('samplesUrl'));
+                            // The search box would be hidden behind the samples widget, so
+                            // close it if the user has already opened it.
+                            if (editor.searchBox) {
+                                editor.searchBox.hide();
+                            }
                         }
                     }
                     showSamplesWidget();
