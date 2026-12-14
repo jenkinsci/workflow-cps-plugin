@@ -420,6 +420,21 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
 
     private @NonNull Set<String> internalCalls = ConcurrentHashMap.newKeySet();
 
+    /**
+     * Set when CPS code in this build may have created a class loader parented to the pipeline class loader.
+     * Only then does {@link #cleanUpHeap} scan {@link ClassInfo#getAllClassInfo} for child loaders.
+     */
+    private transient volatile boolean mayHaveChildLoaders;
+
+    /**
+     * Scan for child class loaders after every build, as before the scan was limited to builds that may have them.
+     * Scanning copies every Groovy {@link ClassInfo} in the JVM into a strong list, so a scan that overlaps a
+     * concurrent GC mark keeps all finished builds' class loaders alive for that cycle.
+     */
+    @SuppressFBWarnings(value = "MS_SHOULD_BE_FINAL", justification = "for script console")
+    public static boolean ALWAYS_CLEAN_UP_CHILD_LOADERS =
+            SystemProperties.getBoolean(CpsFlowExecution.class.getName() + ".ALWAYS_CLEAN_UP_CHILD_LOADERS");
+
     @Deprecated
     public CpsFlowExecution(String script, FlowExecutionOwner owner) throws IOException {
         this(script, false, owner);
@@ -496,6 +511,11 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
      */
     void recordInternalCall(@NonNull String call) {
         internalCalls.add(call);
+    }
+
+    /** Mark that this build may have created a class loader parented to the pipeline class loader. */
+    void markMayHaveChildLoaders() {
+        mayHaveChildLoaders = true;
     }
 
     @NonNull
@@ -1488,7 +1508,12 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
                 Set<ClassLoader> encounteredLoaders = new HashSet<>();
                 Set<Class<?>> encounteredClasses = new HashSet<>();
                 cleanUpLoader(scriptClass.getClassLoader(), encounteredLoaders, encounteredClasses);
-                cleanUpChildLoaders(encounteredLoaders, encounteredClasses);
+                if (mayHaveChildLoaders || ALWAYS_CLEAN_UP_CHILD_LOADERS || !LoggingInvoker.isEnabled()) {
+                    LOGGER.finer(() -> "scanning for child class loaders from " + owner);
+                    cleanUpChildLoaders(encounteredLoaders, encounteredClasses);
+                } else {
+                    LOGGER.finer(() -> "no child class loaders expected from " + owner);
+                }
             } catch (Exception x) {
                 LOGGER.log(Level.WARNING, "failed to clean up memory from " + owner, x);
             }
