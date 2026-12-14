@@ -26,6 +26,7 @@ package org.jenkinsci.plugins.workflow.cps;
 
 import java.io.IOException;
 import jenkins.model.menu.Group;
+import jenkins.model.menu.Semantic;
 import jenkins.model.menu.event.Event;
 import jenkins.model.menu.event.LinkEvent;
 import org.kohsuke.stapler.interceptor.RequirePOST;
@@ -70,6 +71,14 @@ public class PauseUnpauseAction extends RunningFlowAction {
             return Group.FIRST_IN_APP_BAR;
         }
         return Group.FIRST_IN_MENU;
+    }
+
+    @Override
+    public Semantic getSemantic() {
+        if (execution.isPaused()) {
+            return Semantic.BUILD;
+        }
+        return null;
     }
 
     @Override
