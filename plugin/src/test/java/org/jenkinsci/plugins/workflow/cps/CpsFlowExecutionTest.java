@@ -312,10 +312,10 @@ public class CpsFlowExecutionTest {
 
             // link should only be displayed conditionally:
             assertTrue(Actions.hasAction(
-                    r.createWebClient().login("admin").getPage(b), Messages.PauseUnpauseAction_DisplayName()));
+                    r.createWebClient().login("admin").getPage(b), Messages.PauseUnpauseAction_Resume()));
             assertFalse(
                     "link should not be present for anonymous user without CANCEL",
-                    Actions.hasAction(r.createWebClient().getPage(b), Messages.PauseUnpauseAction_DisplayName()));
+                    Actions.hasAction(r.createWebClient().getPage(b), Messages.PauseUnpauseAction_Resume()));
         });
         sessions.then(r -> {
             WorkflowJob p = r.jenkins.getItemByFullName("p", WorkflowJob.class);
