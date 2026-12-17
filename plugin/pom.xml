@@ -56,8 +56,8 @@
     <dependencies>
       <dependency>
         <groupId>io.jenkins.tools.bom</groupId>
-        <artifactId>bom-${jenkins.baseline}.x</artifactId>
-        <version>7237.v5071b_f4589f1</version>
+        <artifactId>bom-weekly</artifactId>
+        <version>7583.vcc321db_c34c1</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>

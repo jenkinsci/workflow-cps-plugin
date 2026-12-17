@@ -1,0 +1,27 @@
+<?jelly escape-by-default='true'?>
+<j:jelly xmlns:j="jelly:core">
+  <p>${%blurb} <a href="https://jenkins.io/redirect/groovy-string-interpolation" target="_blank" rel="noopener noreferrer">${%Learn more}</a></p>
+  <j:if test="${it.action.inProgress}">
+    <p>${%The build is still running, so more steps may be added.}</p>
+  </j:if>
+  <table class="jenkins-table jenkins-table--small">
+    <thead>
+      <tr>
+        <th>${%Step}</th>
+        <th>${%Variables}</th>
+      </tr>
+    </thead>
+    <tbody>
+      <j:forEach var="warning" items="${it.action.warnings}">
+        <tr>
+          <td><code>${warning.stepName}</code></td>
+          <td>
+            <j:forEach var="variable" items="${warning.interpolatedVariables}">
+              <div><code>${variable}</code></div>
+            </j:forEach>
+          </td>
+        </tr>
+      </j:forEach>
+    </tbody>
+  </table>
+</j:jelly>
