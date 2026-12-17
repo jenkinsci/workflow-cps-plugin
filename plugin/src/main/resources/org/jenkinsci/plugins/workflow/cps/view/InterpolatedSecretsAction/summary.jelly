@@ -20,19 +20,23 @@ THE SOFTWARE.
 -->
 
 <?jelly escape-by-default='true'?>
-<j:jelly xmlns:j="jelly:core" xmlns:t="/lib/hudson">
-    <t:summary icon="warning.png">
-        ${%The following steps that have been detected may have insecure interpolation of sensitive variables}
-        <a href="https://jenkins.io/redirect/groovy-string-interpolation" target="_blank">(${%click here for an explanation})</a>:
-        <j:if test="${it.inProgress}">
-            (${%in progress})
-        </j:if>
-        <j:if test="${it.hasWarnings()}">
-            <ul>
-                <j:forEach var="warning" items="${it.warnings}">
-                    <li><code>${warning.stepName}: ${warning.interpolatedVariables}</code></li>
-                </j:forEach>
-            </ul>
-        </j:if>
-    </t:summary>
+<j:jelly xmlns:j="jelly:core" xmlns:l="/lib/layout" xmlns:t="/lib/hudson">
+    <l:userExperimentalFlag var="newBuildPage" flagClassName="jenkins.model.experimentalflags.NewBuildPageUserExperimentalFlag" />
+    <!-- the new build page shows these warnings in its annotations card, see InterpolatedSecretsAnnotation -->
+    <j:if test="${!newBuildPage}">
+        <t:summary icon="warning.png">
+            ${%The following steps that have been detected may have insecure interpolation of sensitive variables}
+            <a href="https://jenkins.io/redirect/groovy-string-interpolation" target="_blank">(${%click here for an explanation})</a>:
+            <j:if test="${it.inProgress}">
+                (${%in progress})
+            </j:if>
+            <j:if test="${it.hasWarnings()}">
+                <ul>
+                    <j:forEach var="warning" items="${it.warnings}">
+                        <li><code>${warning.stepName}: ${warning.interpolatedVariables}</code></li>
+                    </j:forEach>
+                </ul>
+            </j:if>
+        </t:summary>
+    </j:if>
 </j:jelly>
