@@ -4,7 +4,7 @@
   <parent>
     <groupId>org.jenkins-ci.plugins</groupId>
     <artifactId>plugin</artifactId>
-    <version>6.2250.va_d01d559a_209</version>
+    <version>6.2268.v7f93f89e0e95</version>
     <relativePath />
   </parent>
   <groupId>org.jenkins-ci.plugins.workflow</groupId>
@@ -40,8 +40,6 @@
     <!-- TODO: Add org.codehaus.groovy:groovy and org.codehaus.groovy:groovy:sources to Jenkins core BOM so this can be deleted? (currently it only specifies groovy-all) -->
     <groovy.version>2.4.21</groovy.version>
     <spotless.check.skip>false</spotless.check.skip>
-    <!-- TODO can be removed when the plugin parent POM ships jenkins-test-harness 2594.v0eb_b_94e4c85d or newer -->
-    <jenkins-test-harness.version>2594.v0eb_b_94e4c85d</jenkins-test-harness.version>
   </properties>
   <repositories>
     <repository>
