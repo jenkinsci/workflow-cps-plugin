@@ -17,6 +17,7 @@ Behaviour.specify(
             }).then((rsp) => {
                 if (rsp.status === 200) {
                     notificationBar.show(success, notificationBar.SUCCESS);
+                    document.dispatchEvent(new CustomEvent("jenkins:build-scheduled"));
                 } else {
                     notificationBar.show(failure, notificationBar.ERROR);
                 }

@@ -25,6 +25,10 @@
 package org.jenkinsci.plugins.workflow.cps;
 
 import java.io.IOException;
+import jenkins.model.menu.Group;
+import jenkins.model.menu.Semantic;
+import jenkins.model.menu.event.Event;
+import jenkins.model.menu.event.LinkEvent;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 
 /**
@@ -47,12 +51,39 @@ public class PauseUnpauseAction extends RunningFlowAction {
 
     @Override
     public String getIconFileName() {
-        return null; // special presentation
+        if (execution.isPaused()) {
+            return "symbol-play-outline plugin-ionicons-api";
+        }
+        return "symbol-pause-outline plugin-ionicons-api";
     }
 
     @Override
     public String getDisplayName() {
-        return null; // special presentation
+        if (execution.isPaused()) {
+            return Messages.PauseUnpauseAction_Resume();
+        }
+        return Messages.PauseUnpauseAction_Pause();
+    }
+
+    @Override
+    public Group getGroup() {
+        if (execution.isPaused()) {
+            return Group.FIRST_IN_APP_BAR;
+        }
+        return Group.FIRST_IN_MENU;
+    }
+
+    @Override
+    public Semantic getSemantic() {
+        if (execution.isPaused()) {
+            return Semantic.BUILD;
+        }
+        return null;
+    }
+
+    @Override
+    public Event getEvent() {
+        return LinkEvent.of(URL + "/toggle", LinkEvent.LinkEventType.POST);
     }
 
     @RequirePOST
