@@ -45,6 +45,7 @@ import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.PasswordParameterDefinition;
 import hudson.model.PasswordParameterValue;
+import hudson.model.Result;
 import hudson.model.Run;
 import hudson.model.StringParameterDefinition;
 import hudson.model.StringParameterValue;
@@ -61,7 +62,11 @@ import jenkins.model.Jenkins;
 import org.apache.commons.io.IOUtils;
 import org.hamcrest.Matchers;
 import org.htmlunit.FailingHttpStatusCodeException;
+import org.htmlunit.HttpMethod;
 import org.htmlunit.WebAssert;
+import org.htmlunit.WebRequest;
+import org.htmlunit.WebResponse;
+import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlForm;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlTextArea;
@@ -503,9 +508,78 @@ public class ReplayActionTest {
                         String responseBody = e.getResponse().getContentAsString();
                         assertTrue(responseBody.contains("The script is not approved."));
                     }
+
+                    wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+                    WebRequest jsonReq =
+                            new WebRequest(wc.createCrumbedUrl(b1.getUrl() + "replay/rebuild"), HttpMethod.POST);
+                    jsonReq.setAdditionalHeader("Accept", "application/json");
+                    WebResponse jsonRsp = wc.loadWebResponse(jsonReq);
+                    assertEquals(400, jsonRsp.getStatusCode());
+                    assertThat(jsonRsp.getContentType(), containsString("application/json"));
+                    assertThat(jsonRsp.getContentAsString(), containsString("The script is not approved."));
+
                     story.j.waitUntilNoActivity();
                     WorkflowRun b2 = p.getBuildByNumber(2);
                     assertNull(b2);
+                }
+            }
+        });
+    }
+
+    @Test
+    public void rebuildMissingExecutionExplainsError() throws Exception {
+        story.then(r -> {
+            WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "syntax-error");
+            p.setDefinition(new CpsFlowDefinition("def broken = [;", true));
+            WorkflowRun b1 =
+                    r.assertBuildStatus(Result.FAILURE, p.scheduleBuild2(0).get());
+            assertNull(b1.getExecution());
+
+            try (JenkinsRule.WebClient wc = r.createWebClient()) {
+                wc.getOptions().setThrowExceptionOnFailingStatusCode(false);
+
+                WebRequest jsonReq =
+                        new WebRequest(wc.createCrumbedUrl(b1.getUrl() + "replay/rebuild"), HttpMethod.POST);
+                jsonReq.setAdditionalHeader("Accept", "application/json");
+                WebResponse jsonRsp = wc.loadWebResponse(jsonReq);
+                assertEquals(409, jsonRsp.getStatusCode());
+                assertThat(jsonRsp.getContentType(), containsString("application/json"));
+                assertThat(jsonRsp.getContentAsString(), containsString(Messages.ReplayAction_noExecution()));
+                assertThat(jsonRsp.getContentAsString(), not(containsString("is not buildable")));
+
+                HtmlPage formPage = wc.getPage(b1, "replay");
+                HtmlForm form = formPage.getFormByName("rebuild");
+                HtmlPage errorPage = r.submit(form);
+                assertEquals(409, errorPage.getWebResponse().getStatusCode());
+                assertThat(
+                        errorPage.getWebResponse().getContentAsString(),
+                        containsString(Messages.ReplayAction_noExecution()));
+                assertThat(errorPage.getWebResponse().getContentAsString(), not(containsString("is not buildable")));
+
+                System.setProperty("new-build-page.flag.defaultValue", "true");
+                try {
+                    HtmlPage newBuildPage = wc.getPage(b1);
+                    HtmlButton replayBtn = newBuildPage.querySelector("button[data-type='replay']");
+                    assertNotNull(replayBtn);
+                    replayBtn.click();
+                    wc.waitForBackgroundJavaScript(5000);
+                    String body = newBuildPage.asNormalizedText();
+                    assertThat(body, containsString(Messages.ReplayAction_noExecution()));
+                    assertThat(body, not(containsString(Messages.ReplayAction_buildFailure())));
+
+                    WorkflowJob validJob = r.jenkins.createProject(WorkflowJob.class, "valid-replay");
+                    validJob.setDefinition(new CpsFlowDefinition("echo 'replayed cleanly'", true));
+                    WorkflowRun validRun = r.buildAndAssertSuccess(validJob);
+                    HtmlPage validBuildPage = wc.getPage(validRun);
+                    HtmlButton validReplayBtn = validBuildPage.querySelector("button[data-type='replay']");
+                    assertNotNull(validReplayBtn);
+                    validReplayBtn.click();
+                    wc.waitForBackgroundJavaScript(5000);
+                    assertThat(validBuildPage.asNormalizedText(), containsString(Messages.ReplayAction_buildSuccess()));
+                    r.waitUntilNoActivity();
+                    assertNotNull(validJob.getBuildByNumber(2));
+                } finally {
+                    System.clearProperty("new-build-page.flag.defaultValue");
                 }
             }
         });
