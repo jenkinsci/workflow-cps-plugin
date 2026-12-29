@@ -24,7 +24,9 @@
 
 package org.jenkinsci.plugins.workflow.cps.replay;
 
+import static jakarta.servlet.http.HttpServletResponse.SC_BAD_REQUEST;
 import static jakarta.servlet.http.HttpServletResponse.SC_CONFLICT;
+import static jakarta.servlet.http.HttpServletResponse.SC_OK;
 
 import com.cloudbees.diff.Diff;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
@@ -293,11 +295,59 @@ public class ReplayAction implements Action {
             // AccessDeniedException2 requires us to look up the specific Permission
             throw new AccessDeniedException("not allowed to replay");
         }
-        if (run(getOriginalScript(), getOriginalLoadedScripts(), true) == null) {
-            throw HttpResponses.error(
-                    SC_CONFLICT, new IOException(run.getParent().getFullName() + " is not buildable"));
+        boolean wantsJson = expectsJsonResponse(req);
+        if (getExecutionBlocking() == null) {
+            sendRebuildError(rsp, wantsJson, SC_CONFLICT, Messages.ReplayAction_noExecution());
+            return;
+        }
+        try {
+            if (run(getOriginalScript(), getOriginalLoadedScripts(), true) == null) {
+                sendRebuildError(
+                        rsp,
+                        wantsJson,
+                        SC_CONFLICT,
+                        Messages.ReplayAction_notBuildable(run.getParent().getFullName()));
+                return;
+            }
+        } catch (Failure failure) {
+            if (wantsJson) {
+                writeJsonError(rsp, SC_BAD_REQUEST, failure.getMessage());
+                return;
+            }
+            throw failure;
+        }
+        if (wantsJson) {
+            rsp.setStatus(SC_OK);
+            rsp.setCharacterEncoding("UTF-8");
+            rsp.setContentType("application/json;charset=UTF-8");
+            rsp.getWriter().write("{}");
+            return;
         }
         rsp.sendRedirect("../.."); // back to WorkflowJob; new build might not start instantly so cannot redirect to it
+    }
+
+    private static boolean expectsJsonResponse(StaplerRequest2 req) {
+        String accept = req.getHeader("Accept");
+        return accept != null && accept.contains("application/json");
+    }
+
+    private static void sendRebuildError(StaplerResponse2 rsp, boolean wantsJson, int statusCode, String message)
+            throws IOException {
+        if (wantsJson) {
+            writeJsonError(rsp, statusCode, message);
+            return;
+        }
+        throw HttpResponses.error(statusCode, new IOException(message));
+    }
+
+    private static void writeJsonError(StaplerResponse2 rsp, int statusCode, @CheckForNull String message)
+            throws IOException {
+        rsp.setStatus(statusCode);
+        rsp.setCharacterEncoding("UTF-8");
+        rsp.setContentType("application/json;charset=UTF-8");
+        JSONObject payload = new JSONObject();
+        payload.put("message", message != null ? message : Messages.ReplayAction_buildFailure());
+        payload.write(rsp.getWriter());
     }
 
     private static final Iterable<Class<? extends Action>> COPIED_ACTIONS =
