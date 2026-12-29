@@ -1740,7 +1740,7 @@ public class CpsFlowExecution extends FlowExecution implements BlockableResume {
     }
 
     public boolean isPaused() {
-        if (programPromise.isDone()) {
+        if (programPromise != null && programPromise.isDone()) {
             try {
                 return programPromise.get().isPaused();
             } catch (ExecutionException | InterruptedException x) { // not supposed to happen
