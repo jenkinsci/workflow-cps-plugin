@@ -25,16 +25,25 @@
 package org.jenkinsci.plugins.workflow.cps;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Functions;
+import hudson.model.Item;
 import hudson.model.ParametersAction;
 import hudson.model.ParametersDefinitionProperty;
 import hudson.model.Result;
+import hudson.model.Run;
 import hudson.model.StringParameterDefinition;
 import hudson.model.StringParameterValue;
 import hudson.plugins.git.BranchSpec;
@@ -43,7 +52,14 @@ import hudson.plugins.git.SubmoduleConfig;
 import hudson.plugins.git.UserRemoteConfig;
 import hudson.plugins.git.extensions.GitSCMExtension;
 import hudson.scm.ChangeLogSet;
+import hudson.scm.SCM;
+import hudson.scm.SCMDescriptor;
 import hudson.triggers.SCMTrigger;
+import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -51,8 +67,19 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import jenkins.model.Jenkins;
+import jenkins.plugins.git.AbstractGitSCMSource;
 import jenkins.plugins.git.GitSampleRepoRule;
 import jenkins.plugins.git.GitStep;
+import jenkins.scm.api.SCMFile;
+import jenkins.scm.api.SCMFileSystem;
+import jenkins.scm.api.SCMHead;
+import jenkins.scm.api.SCMRevision;
+import jenkins.scm.api.SCMRevisionAction;
+import jenkins.scm.api.SCMSource;
+import jenkins.scm.api.SCMSourceDescriptor;
+import jenkins.scm.impl.mock.MockSCMHead;
+import jenkins.scm.impl.mock.MockSCMRevision;
+import jenkins.scm.impl.mock.MockSCMSource;
 import org.jenkinsci.plugins.workflow.TestDurabilityHintProvider;
 import org.jenkinsci.plugins.workflow.actions.WorkspaceAction;
 import org.jenkinsci.plugins.workflow.flow.FlowDurabilityHint;
@@ -68,6 +95,7 @@ import org.jvnet.hudson.test.BuildWatcher;
 import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.SingleFileSCM;
+import org.jvnet.hudson.test.TestExtension;
 
 public class CpsScmFlowDefinitionTest {
 
@@ -338,5 +366,263 @@ public class CpsScmFlowDefinitionTest {
         WorkflowRun b = r.buildAndAssertStatus(Result.FAILURE, p);
         assertThat(b.getExecution(), nullValue());
         r.assertLogContains("Jenkinsfile references a file that is not inside " + r.jenkins.getWorkspaceFor(p), b);
+    }
+
+    @Test
+    public void lightweightAttachesSCMRevisionAction() throws Exception {
+        String expectedHash = "0123456789abcdef0123456789abcdef01234567";
+        AbstractGitSCMSource.SCMRevisionImpl expectedRevision =
+                new AbstractGitSCMSource.SCMRevisionImpl(new SCMHead("main"), expectedHash);
+        RevisionSingleFileSCM scm =
+                new RevisionSingleFileSCM("flow.groovy", "echo 'hello lightweight'", expectedRevision);
+        WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "p");
+        CpsScmFlowDefinition def = new CpsScmFlowDefinition(scm, "flow.groovy");
+        def.setLightweight(true);
+        p.setDefinition(def);
+
+        WorkflowRun b = r.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        r.assertLogContains("Obtained flow.groovy from " + scm.getKey(), b);
+        r.assertLogContains("hello lightweight", b);
+
+        assertThat(b.getActions(SCMRevisionAction.class), hasSize(1));
+        SCMRevisionAction action = b.getAction(SCMRevisionAction.class);
+        assertThat(action, notNullValue());
+        assertThat(action.getRevision(), is(expectedRevision));
+        assertThat(action.getSourceId(), is(scm.getKey()));
+
+        String restJson = r.getJSON(
+                        "job/p/" + b.getNumber() + "/api/json?tree=actions[_class,revision[hash,head[name]]]")
+                .getContentAsString();
+        assertThat(restJson, containsString("jenkins.scm.api.SCMRevisionAction"));
+        assertThat(restJson, containsString(expectedHash));
+        assertThat(restJson, containsString("main"));
+
+        r.jenkins.reload();
+        WorkflowJob reloadedJob = r.jenkins.getItemByFullName("p", WorkflowJob.class);
+        assertThat(reloadedJob, notNullValue());
+        WorkflowRun reloadedRun = reloadedJob.getBuildByNumber(b.getNumber());
+        assertThat(reloadedRun, notNullValue());
+        assertThat(reloadedRun.getActions(SCMRevisionAction.class), hasSize(1));
+        assertThat(reloadedRun.getAction(SCMRevisionAction.class).getRevision(), is(expectedRevision));
+    }
+
+    @Test
+    public void heavyweightAttachesSCMRevisionAction() throws Exception {
+        MockSCMRevision expectedRevision = new MockSCMRevision(new MockSCMHead("main"), "789fed654cba");
+        RevisionSingleFileSCM scm =
+                new RevisionSingleFileSCM("flow.groovy", "echo 'hello heavyweight'", expectedRevision);
+        WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "p");
+        CpsScmFlowDefinition def = new CpsScmFlowDefinition(scm, "flow.groovy");
+        def.setLightweight(false);
+        p.setDefinition(def);
+
+        WorkflowRun b = r.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        r.assertLogContains("hello heavyweight", b);
+
+        assertThat(b.getActions(SCMRevisionAction.class), hasSize(1));
+        SCMRevisionAction action = b.getAction(SCMRevisionAction.class);
+        assertThat(action, notNullValue());
+        assertThat(action.getRevision(), is(expectedRevision));
+        assertThat(action.getSourceId(), is(scm.getKey()));
+
+        r.jenkins.reload();
+        WorkflowJob reloadedJob = r.jenkins.getItemByFullName("p", WorkflowJob.class);
+        assertThat(reloadedJob, notNullValue());
+        WorkflowRun reloadedRun = reloadedJob.getBuildByNumber(b.getNumber());
+        assertThat(reloadedRun, notNullValue());
+        assertThat(reloadedRun.getActions(SCMRevisionAction.class), hasSize(1));
+        assertThat(reloadedRun.getAction(SCMRevisionAction.class).getRevision(), is(expectedRevision));
+    }
+
+    @Test
+    public void unsupportedScmDoesNotAttachSCMRevisionAction() throws Exception {
+        WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "p");
+        CpsScmFlowDefinition lightweightDef =
+                new CpsScmFlowDefinition(new SingleFileSCM("flow.groovy", "echo 'fallback'"), "flow.groovy");
+        lightweightDef.setLightweight(true);
+        p.setDefinition(lightweightDef);
+
+        WorkflowRun b1 = r.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        r.assertLogContains("Lightweight checkout support not available, falling back to full checkout.", b1);
+        r.assertLogContains("fallback", b1);
+        assertThat(b1.getActions(SCMRevisionAction.class), empty());
+
+        CpsScmFlowDefinition heavyweightDef =
+                new CpsScmFlowDefinition(new SingleFileSCM("flow.groovy", "echo 'heavyweight'"), "flow.groovy");
+        heavyweightDef.setLightweight(false);
+        p.setDefinition(heavyweightDef);
+
+        WorkflowRun b2 = r.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        r.assertLogContains("heavyweight", b2);
+        assertThat(b2.getActions(SCMRevisionAction.class), empty());
+    }
+
+    @Test
+    public void nullRevisionFromFileSystemDoesNotAttachSCMRevisionAction() throws Exception {
+        RevisionSingleFileSCM scm = new RevisionSingleFileSCM("flow.groovy", "echo 'no rev'", null);
+        WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "p");
+
+        CpsScmFlowDefinition lightweightDef = new CpsScmFlowDefinition(scm, "flow.groovy");
+        lightweightDef.setLightweight(true);
+        p.setDefinition(lightweightDef);
+        WorkflowRun b1 = r.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        r.assertLogContains("no rev", b1);
+        assertThat(b1.getActions(SCMRevisionAction.class), empty());
+
+        CpsScmFlowDefinition heavyweightDef = new CpsScmFlowDefinition(scm, "flow.groovy");
+        heavyweightDef.setLightweight(false);
+        p.setDefinition(heavyweightDef);
+        WorkflowRun b2 = r.assertBuildStatusSuccess(p.scheduleBuild2(0));
+        r.assertLogContains("no rev", b2);
+        assertThat(b2.getActions(SCMRevisionAction.class), empty());
+    }
+
+    @Test
+    public void preExistingSCMRevisionActionIsNotDuplicated() throws Exception {
+        MockSCMRevision resolvedRevision = new MockSCMRevision(new MockSCMHead("main"), "resolved-hash");
+        MockSCMRevision preExistingRevision = new MockSCMRevision(new MockSCMHead("main"), "pre-existing-hash");
+        SCMSource preExistingSource =
+                new MockSCMSource("ctrl", "repo", Collections.emptyList()).withId("pre-existing-source");
+
+        RevisionSingleFileSCM scm = new RevisionSingleFileSCM("flow.groovy", "echo 'dedup'", resolvedRevision);
+        WorkflowJob p = r.jenkins.createProject(WorkflowJob.class, "p");
+
+        CpsScmFlowDefinition lightweightDef = new CpsScmFlowDefinition(scm, "flow.groovy");
+        lightweightDef.setLightweight(true);
+        p.setDefinition(lightweightDef);
+        WorkflowRun b1 = r.assertBuildStatusSuccess(
+                p.scheduleBuild2(0, new SCMRevisionAction(preExistingSource, preExistingRevision)));
+        assertThat(b1.getActions(SCMRevisionAction.class), hasSize(1));
+        assertThat(b1.getAction(SCMRevisionAction.class).getRevision(), is(preExistingRevision));
+        assertThat(b1.getAction(SCMRevisionAction.class).getSourceId(), is("pre-existing-source"));
+
+        CpsScmFlowDefinition heavyweightDef = new CpsScmFlowDefinition(scm, "flow.groovy");
+        heavyweightDef.setLightweight(false);
+        p.setDefinition(heavyweightDef);
+        WorkflowRun b2 = r.assertBuildStatusSuccess(
+                p.scheduleBuild2(0, new SCMRevisionAction(preExistingSource, preExistingRevision)));
+        assertThat(b2.getActions(SCMRevisionAction.class), hasSize(1));
+        assertThat(b2.getAction(SCMRevisionAction.class).getRevision(), is(preExistingRevision));
+        assertThat(b2.getAction(SCMRevisionAction.class).getSourceId(), is("pre-existing-source"));
+    }
+
+    private static final class RevisionSingleFileSCM extends SingleFileSCM {
+        private final String scriptPath;
+        private final String scriptContent;
+        private final SCMRevision revision;
+
+        RevisionSingleFileSCM(String scriptPath, String scriptContent, @CheckForNull SCMRevision revision)
+                throws IOException {
+            super(scriptPath, scriptContent);
+            this.scriptPath = scriptPath;
+            this.scriptContent = scriptContent;
+            this.revision = revision;
+        }
+    }
+
+    @TestExtension
+    public static final class RevisionSingleFileSCMFileSystemBuilder extends SCMFileSystem.Builder {
+
+        @Override
+        public boolean supports(SCM source) {
+            return source instanceof RevisionSingleFileSCM;
+        }
+
+        @Override
+        public boolean supports(SCMSource source) {
+            return false;
+        }
+
+        @Override
+        protected boolean supportsDescriptor(SCMDescriptor descriptor) {
+            return false;
+        }
+
+        @Override
+        protected boolean supportsDescriptor(SCMSourceDescriptor descriptor) {
+            return false;
+        }
+
+        @Override
+        public SCMFileSystem build(Item owner, SCM scm, @CheckForNull SCMRevision rev, @CheckForNull Run<?, ?> build) {
+            if (!(scm instanceof RevisionSingleFileSCM)) {
+                return null;
+            }
+            RevisionSingleFileSCM rscm = (RevisionSingleFileSCM) scm;
+            SCMRevision effectiveRev = rev != null ? rev : rscm.revision;
+            return new SCMFileSystem(effectiveRev) {
+                @Override
+                public long lastModified() {
+                    return 0L;
+                }
+
+                @NonNull
+                @Override
+                public SCMFile getRoot() {
+                    return new SingleFileSCMFile(rscm.scriptPath, rscm.scriptContent);
+                }
+            };
+        }
+
+        @Override
+        public SCMFileSystem build(Item owner, SCM scm, @CheckForNull SCMRevision rev) {
+            return build(owner, scm, rev, null);
+        }
+
+        @Override
+        public SCMFileSystem build(SCMSource source, SCMHead head, @CheckForNull SCMRevision rev) {
+            return null;
+        }
+    }
+
+    private static final class SingleFileSCMFile extends SCMFile {
+        private final String targetPath;
+        private final String targetContent;
+
+        SingleFileSCMFile(String targetPath, String targetContent) {
+            this.targetPath = targetPath;
+            this.targetContent = targetContent;
+        }
+
+        private SingleFileSCMFile(SCMFile parent, String name, String targetPath, String targetContent) {
+            super(parent, name);
+            this.targetPath = targetPath;
+            this.targetContent = targetContent;
+        }
+
+        @NonNull
+        @Override
+        protected SCMFile newChild(@NonNull String name, boolean assumeIsDirectory) {
+            return new SingleFileSCMFile(this, name, targetPath, targetContent);
+        }
+
+        @NonNull
+        @Override
+        public Iterable<SCMFile> children() {
+            return Collections.emptyList();
+        }
+
+        @Override
+        public long lastModified() {
+            return 0L;
+        }
+
+        @NonNull
+        @Override
+        protected Type type() {
+            if (isRoot()) {
+                return Type.DIRECTORY;
+            }
+            return targetPath.equals(getPath()) ? Type.REGULAR_FILE : Type.NONEXISTENT;
+        }
+
+        @NonNull
+        @Override
+        public InputStream content() throws IOException {
+            if (targetPath.equals(getPath())) {
+                return new ByteArrayInputStream(targetContent.getBytes(StandardCharsets.UTF_8));
+            }
+            throw new FileNotFoundException(getPath());
+        }
     }
 }
