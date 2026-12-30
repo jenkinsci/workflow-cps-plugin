@@ -26,6 +26,8 @@ package org.jenkinsci.plugins.workflow.cps;
 
 import static org.jenkinsci.plugins.workflow.cps.persistence.PersistenceContext.JOB;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
+import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.AbortException;
 import hudson.Extension;
 import hudson.FilePath;
@@ -48,9 +50,18 @@ import java.io.InterruptedIOException;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import jenkins.model.Jenkins;
 import jenkins.scm.api.SCMFileSystem;
+import jenkins.scm.api.SCMHead;
+import jenkins.scm.api.SCMHeadEvent;
+import jenkins.scm.api.SCMHeadObserver;
+import jenkins.scm.api.SCMRevision;
+import jenkins.scm.api.SCMRevisionAction;
+import jenkins.scm.api.SCMSource;
+import jenkins.scm.api.SCMSourceCriteria;
 import jenkins.security.HMACConfidentialKey;
 import org.jenkinsci.plugins.workflow.cps.persistence.PersistIn;
 import org.jenkinsci.plugins.workflow.flow.DurabilityHintProvider;
@@ -69,6 +80,8 @@ import org.kohsuke.stapler.StaplerRequest2;
 
 @PersistIn(JOB)
 public class CpsScmFlowDefinition extends FlowDefinition {
+
+    private static final Logger LOGGER = Logger.getLogger(CpsScmFlowDefinition.class.getName());
 
     private static final HMACConfidentialKey CHECKOUT_DIR_KEY =
             new HMACConfidentialKey(CpsScmFlowDefinition.class, "filePathWithSuffix", 32);
@@ -125,6 +138,7 @@ public class CpsScmFlowDefinition extends FlowDefinition {
                     try {
                         String script = fs.child(expandedScriptPath).contentAsString();
                         listener.getLogger().println("Obtained " + expandedScriptPath + " from " + scm.getKey());
+                        attachRevisionAction(build, actions, fs);
                         Queue.Executable exec = owner.getExecutable();
                         FlowDurabilityHint hint = (exec instanceof Run)
                                 ? DurabilityHintProvider.suggestedFor(((Run) exec).getParent())
@@ -200,6 +214,17 @@ public class CpsScmFlowDefinition extends FlowDefinition {
             script = scriptFile.readToString();
             acquiredDir = lease.path;
         }
+        if (!isLightweight() && !hasRevisionAction(build, actions) && SCMFileSystem.supports(scm)) {
+            try (SCMFileSystem fs = SCMFileSystem.of(build.getParent(), scm, null, build)) {
+                if (fs != null) {
+                    attachRevisionAction(build, actions, fs);
+                }
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                LOGGER.log(Level.FINE, "Could not resolve SCMRevision for " + scm.getKey(), e);
+            }
+        }
         Queue.Executable queueExec = owner.getExecutable();
         FlowDurabilityHint hint = (queueExec instanceof Run)
                 ? DurabilityHintProvider.suggestedFor(((Run) queueExec).getParent())
@@ -209,12 +234,65 @@ public class CpsScmFlowDefinition extends FlowDefinition {
         return exec;
     }
 
+    private void attachRevisionAction(
+            @NonNull Run<?, ?> build, @NonNull List<? extends Action> actions, @NonNull SCMFileSystem fs) {
+        if (hasRevisionAction(build, actions)) {
+            return;
+        }
+        SCMRevision revision;
+        try {
+            revision = fs.getRevision();
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.FINE, "Could not determine SCMRevision for " + scm.getKey(), e);
+            return;
+        }
+        if (revision == null) {
+            return;
+        }
+        SCMSource source = SCMSource.SourceByItem.findSource(build.getParent());
+        if (source == null) {
+            source = new StandaloneSCMSource(scm.getKey());
+        }
+        build.addAction(new SCMRevisionAction(source, revision));
+    }
+
+    private static boolean hasRevisionAction(@NonNull Run<?, ?> build, @NonNull List<? extends Action> actions) {
+        if (build.getAction(SCMRevisionAction.class) != null) {
+            return true;
+        }
+        for (Action action : actions) {
+            if (action instanceof SCMRevisionAction) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private FilePath getFilePathWithSuffix(FilePath baseWorkspace, SCM scm) {
         return baseWorkspace.withSuffix(getFilePathSuffix() + "script").child(CHECKOUT_DIR_KEY.mac(scm.getKey()));
     }
 
     private String getFilePathSuffix() {
         return System.getProperty(WorkspaceList.class.getName(), "@");
+    }
+
+    private static final class StandaloneSCMSource extends SCMSource {
+
+        StandaloneSCMSource(@CheckForNull String id) {
+            super(id);
+        }
+
+        @Override
+        protected void retrieve(
+                SCMSourceCriteria criteria, SCMHeadObserver observer, SCMHeadEvent<?> event, TaskListener listener) {
+            throw new UnsupportedOperationException();
+        }
+
+        @NonNull
+        @Override
+        public SCM build(@NonNull SCMHead head, @CheckForNull SCMRevision revision) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     @Extension
